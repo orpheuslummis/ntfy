@@ -1,0 +1,26 @@
+{
+  "description": "Cross-platform test vectors for ntfy E2E encryption. These vectors use a fixed nonce for reproducibility.",
+  "version": 1,
+  "algorithm": "AES-256-GCM",
+  "kdf": "scrypt",
+  "kdf_params": {
+    "N": 32768,
+    "r": 8,
+    "p": 1,
+    "key_length": 32
+  },
+  "salt_derivation": "SHA-256(utf8(baseURL + '/' + topic))",
+  "wire_format": "version(0x01) || nonce(12 bytes) || ciphertext+GCM_tag",
+  "vectors": [
+    {
+      "name": "basic message with title and tags",
+      "password": "test-password",
+      "baseURL": "https://ntfy.sh",
+      "topic": "test-topic",
+      "nonce_hex": "000102030405060708090a0b",
+      "key_hex": "01ade96ae447367a9932dd291014aebcf419759d5ce5474d279fb0f1f5feaa2b",
+      "plaintext": "{\"title\":\"Test\",\"message\":\"This is a test message\",\"tags\":[\"tag1\"]}",
+      "encoded": "AQABAgMEBQYHCAkKCxEM/LVbnRU3ZbrecSxP6pKbCGmnl04JXiRvdsqYNXcHapZnlIL63abQOgagFjrsJ0n3PYD1eDW2gMwzmD9X203syaZRNobSspV2gZ4SNAUf/Pgo"
+    }
+  ]
+}

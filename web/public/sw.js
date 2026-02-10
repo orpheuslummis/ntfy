@@ -14,6 +14,7 @@ import {
   WEBPUSH_EVENT_MESSAGE,
   WEBPUSH_EVENT_SUBSCRIPTION_EXPIRING,
 } from "../src/app/events";
+import { maybeDecryptNotification } from "../src/app/CryptoUtils";
 
 /**
  * General docs for service workers and PWAs:
@@ -45,6 +46,9 @@ const handlePushMessage = async (data) => {
     console.log("[ServiceWorker] Subscription not found", subscriptionId);
     return;
   }
+
+  // Decrypt if message is encrypted and we have the password
+  await maybeDecryptNotification(message, subscription);
 
   // Delete existing notification with same sequence ID (if any)
   const sequenceId = message.sequence_id || message.id;

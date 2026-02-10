@@ -212,6 +212,21 @@ func ShortTopicURL(s string) string {
 	return strings.TrimPrefix(strings.TrimPrefix(s, "https://"), "http://")
 }
 
+// SplitTopicURL splits a topic URL like "https://ntfy.sh/mytopic" into baseURL "https://ntfy.sh"
+// and topic "mytopic". If the URL cannot be split, it returns the URL as baseURL and an empty topic.
+func SplitTopicURL(s string) (baseURL, topic string) {
+	s = strings.TrimSuffix(s, "/")
+	lastSlash := strings.LastIndex(s, "/")
+	if lastSlash == -1 {
+		return s, ""
+	}
+	prefix := s[:lastSlash]
+	if strings.HasSuffix(prefix, "/") || strings.HasSuffix(prefix, ":") {
+		return s, ""
+	}
+	return prefix, s[lastSlash+1:]
+}
+
 // DetectContentType probes the byte array b and returns mime type and file extension.
 // The filename is only used to override certain special cases.
 func DetectContentType(b []byte, filename string) (mimeType string, ext string) {

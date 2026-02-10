@@ -20,6 +20,7 @@ import * as React from "react";
 import { useEffect, useState } from "react";
 import CheckIcon from "@mui/icons-material/Check";
 import CloseIcon from "@mui/icons-material/Close";
+import LockIcon from "@mui/icons-material/Lock";
 import { useLiveQuery } from "dexie-react-hooks";
 import InfiniteScroll from "react-infinite-scroll-component";
 import { Trans, useTranslation } from "react-i18next";
@@ -48,6 +49,7 @@ import priority5 from "../img/priority-5.svg";
 import logoOutline from "../img/ntfy-outline.svg";
 import AttachmentIcon from "./AttachmentIcon";
 import { useAutoSubscribe } from "./hooks";
+import { encodingAESGCM } from "../app/CryptoUtils";
 
 const priorityFiles = {
   1: priority1,
@@ -299,16 +301,27 @@ const NotificationItem = (props) => {
               <circle cx="50" cy="50" r="50" fill="#338574" />
             </svg>
           )}
+          {notification.encoding === encodingAESGCM && (
+            <LockIcon sx={{ fontSize: 14, verticalAlign: "text-bottom", marginLeft: "4px" }} titleAccess={t("notifications_encrypted")} />
+          )}
         </Typography>
-        {notification.title && (
-          <Typography variant="h5" component="div" role="rowheader">
-            {formatTitle(notification)}
+        {notification.encoding === encodingAESGCM ? (
+          <Typography variant="body1" sx={{ whiteSpace: "pre-line", overflowX: "auto", fontStyle: "italic" }} color="text.secondary">
+            {t("notifications_encrypted_message")}
           </Typography>
+        ) : (
+          <>
+            {notification.title && (
+              <Typography variant="h5" component="div" role="rowheader">
+                {formatTitle(notification)}
+              </Typography>
+            )}
+            <Typography variant="body1" sx={{ whiteSpace: "pre-line", overflowX: "auto" }}>
+              <NotificationBody notification={notification} />
+              {maybeActionErrors(notification)}
+            </Typography>
+          </>
         )}
-        <Typography variant="body1" sx={{ whiteSpace: "pre-line", overflowX: "auto" }}>
-          <NotificationBody notification={notification} />
-          {maybeActionErrors(notification)}
-        </Typography>
         {attachment && <Attachment attachment={attachment} />}
         {tags && (
           <Typography sx={{ fontSize: 14 }} color="text.secondary">

@@ -52,13 +52,18 @@ const SubscribeDialog = (props) => {
   const theme = useTheme();
   const [baseUrl, setBaseUrl] = useState("");
   const [topic, setTopic] = useState("");
+  const [encryptPassword, setEncryptPassword] = useState("");
   const [showLoginPage, setShowLoginPage] = useState(false);
   const fullScreen = useMediaQuery(theme.breakpoints.down("sm"));
 
   const handleSuccess = async () => {
     console.log(`[SubscribeDialog] Subscribing to topic ${topic}`);
     const actualBaseUrl = baseUrl || config.base_url;
-    const subscription = await subscribeTopic(actualBaseUrl, topic, {});
+    const opts = {};
+    if (encryptPassword) {
+      opts.encryptPassword = encryptPassword;
+    }
+    const subscription = await subscribeTopic(actualBaseUrl, topic, opts);
     poller.pollInBackground(subscription); // Dangle!
     props.onSuccess(subscription);
   };
@@ -71,6 +76,8 @@ const SubscribeDialog = (props) => {
           setBaseUrl={setBaseUrl}
           topic={topic}
           setTopic={setTopic}
+          encryptPassword={encryptPassword}
+          setEncryptPassword={setEncryptPassword}
           subscriptions={props.subscriptions}
           onCancel={props.onCancel}
           onNeedsLogin={() => setShowLoginPage(true)}
@@ -90,7 +97,7 @@ const SubscribePage = (props) => {
   const [anotherServerVisible, setAnotherServerVisible] = useState(false);
   const [everyone, setEveryone] = useState(Permission.DENY_ALL);
   const baseUrl = anotherServerVisible ? props.baseUrl : config.base_url;
-  const { topic } = props;
+  const { topic, encryptPassword, setEncryptPassword } = props;
   const existingTopicUrls = props.subscriptions.map((s) => topicUrl(s.baseUrl, s.topic));
   const existingBaseUrls = Array.from(new Set([publicBaseUrl, ...props.subscriptions.map((s) => s.baseUrl)])).filter(
     (s) => s !== config.base_url
@@ -256,6 +263,20 @@ const SubscribePage = (props) => {
             )}
           </FormGroup>
         )}
+        <TextField
+          margin="dense"
+          id="encryptPassword"
+          label={t("subscribe_dialog_encrypt_password_label")}
+          type="password"
+          value={encryptPassword}
+          onChange={(ev) => setEncryptPassword(ev.target.value)}
+          fullWidth
+          variant="standard"
+          helperText={encryptPassword ? t("subscribe_dialog_encrypt_password_description") : ""}
+          inputProps={{
+            "aria-label": t("subscribe_dialog_encrypt_password_label"),
+          }}
+        />
       </DialogContent>
       <DialogFooter status={error}>
         <Button onClick={props.onCancel}>{t("subscribe_dialog_subscribe_button_cancel")}</Button>

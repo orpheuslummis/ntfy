@@ -14,6 +14,7 @@ import { UnauthorizedError } from "../app/errors";
 import notifier from "../app/Notifier";
 import prefs from "../app/Prefs";
 import { EVENT_MESSAGE_DELETE, EVENT_MESSAGE_CLEAR } from "../app/events";
+import { maybeDecryptNotification } from "../app/CryptoUtils";
 
 /**
  * Wire connectionManager and subscriptionManager so that subscriptions are updated when the connection
@@ -57,6 +58,9 @@ export const useConnectionListeners = (account, subscriptions, users, webPushTop
         // - Android: FirebaseService::onMessageReceived()
         // - Web app: hooks.js:handleNotification()
         // - Web app: sw.js:handleMessage(), sw.js:handleMessageClear(), ...
+
+        // Decrypt if message is encrypted and we have the password
+        await maybeDecryptNotification(notification, subscription);
 
         if (notification.event === EVENT_MESSAGE_DELETE && notification.sequence_id) {
           await subscriptionManager.deleteNotificationBySequenceId(subscription.id, notification.sequence_id);

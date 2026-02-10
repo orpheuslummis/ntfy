@@ -40,6 +40,8 @@ import routes from "./routes";
 import accountApi from "../app/AccountApi";
 import { UnauthorizedError } from "../app/errors";
 import { AccountContext } from "./App";
+import subscriptionManager from "../app/SubscriptionManager";
+import { encryptMessage, encodingAESGCM } from "../app/CryptoUtils";
 
 const PublishDialog = (props) => {
   const theme = useTheme();
@@ -76,6 +78,7 @@ const PublishDialog = (props) => {
 
   const [activeRequest, setActiveRequest] = useState(null);
   const [status, setStatus] = useState("");
+  const [encryptionWarning, setEncryptionWarning] = useState("");
   const disabled = !!activeRequest;
 
   const [emojiPickerAnchorEl, setEmojiPickerAnchorEl] = useState(null);
@@ -108,6 +111,20 @@ const PublishDialog = (props) => {
   useEffect(() => {
     setMessage(props.message);
   }, [props.message]);
+
+  useEffect(() => {
+    (async () => {
+      if (attachFile && baseUrl && topic) {
+        const subscriptionId = topicUrl(baseUrl, topic);
+        const subscription = await subscriptionManager.get(subscriptionId);
+        if (subscription?.encryptPassword) {
+          setEncryptionWarning(t("publish_dialog_encryption_attachment_warning"));
+          return;
+        }
+      }
+      setEncryptionWarning("");
+    })();
+  }, [attachFile, baseUrl, topic]);
 
   const updateBaseUrl = (newVal) => {
     if (validUrl(newVal)) {
@@ -153,8 +170,30 @@ const PublishDialog = (props) => {
       url.searchParams.append("markdown", "true");
     }
 
-    const body = attachFile || message;
+    let body = attachFile || message;
     try {
+      // Check if subscription has encryption enabled
+      const subscriptionId = topicUrl(baseUrl, topic);
+      const subscription = await subscriptionManager.get(subscriptionId);
+      if (subscription?.encryptPassword && !attachFile) {
+        const payload = {};
+        if (title.trim()) payload.title = title.trim();
+        if (message.trim()) payload.message = message.trim();
+        if (tags.trim())
+          payload.tags = tags
+            .trim()
+            .split(",")
+            .map((tag) => tag.trim());
+        if (clickUrl.trim()) payload.click = clickUrl.trim();
+        if (markdownEnabled) payload.content_type = "text/markdown";
+        body = await encryptMessage(payload, subscription.encryptPassword, baseUrl, topic);
+        url.searchParams.delete("title");
+        url.searchParams.delete("tags");
+        url.searchParams.delete("click");
+        url.searchParams.delete("message");
+        url.searchParams.delete("markdown");
+        url.searchParams.append("encoding", encodingAESGCM);
+      }
       const user = await userManager.get(baseUrl);
       const headers = maybeWithAuth({}, user);
       const progressFn = (ev) => {
@@ -722,7 +761,7 @@ const PublishDialog = (props) => {
             />
           </Typography>
         </DialogContent>
-        <DialogFooter status={status}>
+        <DialogFooter status={encryptionWarning || status}>
           {activeRequest && <Button onClick={() => activeRequest.abort()}>{t("publish_dialog_button_cancel_sending")}</Button>}
           {!activeRequest && (
             <>

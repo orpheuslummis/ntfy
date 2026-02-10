@@ -123,6 +123,11 @@ func WithNoFirebase() PublishOption {
 	return WithHeader("X-Firebase", "no")
 }
 
+// WithEncoding sets the encoding header for the message (e.g. "aes-gcm" for end-to-end encryption)
+func WithEncoding(encoding string) PublishOption {
+	return WithHeader("X-Encoding", encoding)
+}
+
 // WithSince limits the number of messages returned from the server. The parameter since can be a Unix
 // timestamp (see WithSinceUnixTime), a duration (WithSinceDuration) the word "all" (see WithSinceAll).
 func WithSince(since string) SubscribeOption {

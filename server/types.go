@@ -124,6 +124,7 @@ type publishMessage struct {
 	Cache      string   `json:"cache"`    // use string as it defaults to true (or use &bool instead)
 	Firebase   string   `json:"firebase"` // use string as it defaults to true (or use &bool instead)
 	Delay      string   `json:"delay"`
+	Encoding   string   `json:"encoding"`
 }
 
 // messageEncoder is a function that knows how to encode a message

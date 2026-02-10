@@ -284,6 +284,19 @@ func TestToFirebaseMessage_PollRequest(t *testing.T) {
 	}, fbm.Data)
 }
 
+func TestToFirebaseMessage_EncryptedMessage(t *testing.T) {
+	m := newDefaultMessage("mytopic", "encrypted-blob-base64")
+	m.Encoding = encodingAESGCM
+	fbm, err := toFirebaseMessage(m, &testAuther{Allow: true})
+	require.Nil(t, err)
+	require.Equal(t, "mytopic", fbm.Topic)
+	require.Equal(t, "encrypted-blob-base64", fbm.Data["message"])
+	require.Equal(t, "aes-gcm", fbm.Data["encoding"])
+	// APNS should show generic alert for encrypted messages
+	require.Equal(t, "", fbm.APNS.Payload.Aps.Alert.Title)
+	require.Equal(t, "Encrypted notification", fbm.APNS.Payload.Aps.Alert.Body)
+}
+
 func TestMaybeTruncateFCMMessage(t *testing.T) {
 	origMessage := strings.Repeat("this is a long string", 300)
 	origFCMMessage := &messaging.Message{
