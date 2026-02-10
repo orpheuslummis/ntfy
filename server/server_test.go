@@ -85,6 +85,97 @@ func TestServer_PublishWithFirebase(t *testing.T) {
 	require.Equal(t, "my first message", sender.Messages()[0].APNS.Payload.CustomData["message"])
 }
 
+func TestServer_PublishEncrypted(t *testing.T) {
+	s := newTestServer(t, newTestConfig(t))
+
+	response := request(t, s, "PUT", "/mytopic", "encrypted-blob-here", map[string]string{
+		"X-Encoding": "aes-gcm",
+		"X-Title":    "should be ignored",
+		"X-Tags":     "should,be,ignored",
+		"X-Click":    "https://should-be-ignored.com",
+		"X-Icon":     "https://should-be-ignored.com/icon.png",
+	})
+	require.Equal(t, 200, response.Code)
+	msg := toMessage(t, response.Body.String())
+	require.Equal(t, "encrypted-blob-here", msg.Message)
+	require.Equal(t, "aes-gcm", msg.Encoding)
+	require.Equal(t, "", msg.Title) // Stripped by server
+	require.Nil(t, msg.Tags)        // Stripped by server
+	require.Equal(t, "", msg.Click) // Stripped by server
+	require.Equal(t, "", msg.Icon)  // Stripped by server
+	require.Nil(t, msg.Actions)     // Stripped by server
+
+	// Poll and verify
+	response = request(t, s, "GET", "/mytopic/json?poll=1", "", nil)
+	messages := toMessages(t, response.Body.String())
+	require.Equal(t, 1, len(messages))
+	require.Equal(t, "encrypted-blob-here", messages[0].Message)
+	require.Equal(t, "aes-gcm", messages[0].Encoding)
+}
+
+func TestServer_PublishEncryptedWithEmail_Rejected(t *testing.T) {
+	s := newTestServer(t, newTestConfig(t))
+	s.smtpSender = &testMailer{}
+
+	response := request(t, s, "PUT", "/mytopic", "encrypted-blob", map[string]string{
+		"X-Encoding": "aes-gcm",
+		"X-Email":    "test@example.com",
+	})
+	require.Equal(t, 400, response.Code)
+	err := toHTTPError(t, response.Body.String())
+	require.Equal(t, 40050, err.Code)
+}
+
+func TestServer_PublishEncryptedWithCall_Rejected(t *testing.T) {
+	c := newTestConfigWithAuthFile(t)
+	c.TwilioAccount = "AC1234567890"
+	c.TwilioAuthToken = "AAEAA1234567890"
+	c.TwilioPhoneNumber = "+1234567890"
+	s := newTestServer(t, c)
+
+	response := request(t, s, "PUT", "/mytopic", "encrypted-blob", map[string]string{
+		"X-Encoding": "aes-gcm",
+		"X-Call":     "yes",
+	})
+	require.Equal(t, 400, response.Code)
+	err := toHTTPError(t, response.Body.String())
+	require.Equal(t, 40051, err.Code)
+}
+
+func TestServer_PublishEncryptedWithTemplate_Rejected(t *testing.T) {
+	s := newTestServer(t, newTestConfig(t))
+
+	response := request(t, s, "PUT", "/mytopic", `{"message":"hello"}`, map[string]string{
+		"X-Encoding": "aes-gcm",
+		"X-Template": "yes",
+	})
+	require.Equal(t, 400, response.Code)
+	err := toHTTPError(t, response.Body.String())
+	require.Equal(t, 40052, err.Code)
+}
+
+func TestServer_PublishEncryptedWithFirebase(t *testing.T) {
+	sender := newTestFirebaseSender(10)
+	s := newTestServer(t, newTestConfig(t))
+	s.firebaseClient = newFirebaseClient(sender, &testAuther{Allow: true})
+
+	response := request(t, s, "PUT", "/mytopic", "encrypted-base64-blob", map[string]string{
+		"X-Encoding": "aes-gcm",
+	})
+	require.Equal(t, 200, response.Code)
+	msg := toMessage(t, response.Body.String())
+	require.Equal(t, "aes-gcm", msg.Encoding)
+
+	time.Sleep(100 * time.Millisecond) // Firebase publishing happens
+	require.Equal(t, 1, len(sender.Messages()))
+	fbm := sender.Messages()[0]
+	require.Equal(t, "encrypted-base64-blob", fbm.Data["message"])
+	require.Equal(t, "aes-gcm", fbm.Data["encoding"])
+	// APNS should show generic encrypted alert
+	require.Equal(t, "", fbm.APNS.Payload.Aps.Alert.Title)
+	require.Equal(t, "Encrypted notification", fbm.APNS.Payload.Aps.Alert.Body)
+}
+
 func TestServer_PublishWithoutFirebase(t *testing.T) {
 	sender := newTestFirebaseSender(10)
 	s := newTestServer(t, newTestConfig(t))

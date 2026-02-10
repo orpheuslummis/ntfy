@@ -40,22 +40,25 @@ type Client struct {
 
 // Message is a struct that represents a ntfy message
 type Message struct { // TODO combine with server.message
-	ID         string
-	Event      string
-	Time       int64
-	Topic      string
-	Message    string
-	Title      string
-	Priority   int
-	Tags       []string
-	Click      string
-	Icon       string
-	Attachment *Attachment
+	ID          string      `json:"id"`
+	Event       string      `json:"event"`
+	Time        int64       `json:"time"`
+	Topic       string      `json:"topic"`
+	Message     string      `json:"message"`
+	Title       string      `json:"title,omitempty"`
+	Priority    int         `json:"priority,omitempty"`
+	Tags        []string    `json:"tags,omitempty"`
+	Click       string      `json:"click,omitempty"`
+	Icon        string      `json:"icon,omitempty"`
+	Actions     []any       `json:"actions,omitempty"`
+	Attachment  *Attachment `json:"attachment,omitempty"`
+	ContentType string      `json:"content_type,omitempty"`
+	Encoding    string      `json:"encoding,omitempty"`
 
-	// Additional fields
-	TopicURL       string
-	SubscriptionID string
-	Raw            string
+	// Additional fields (not part of wire format)
+	TopicURL       string `json:"-"`
+	SubscriptionID string `json:"-"`
+	Raw            string `json:"-"`
 }
 
 // Attachment represents a message attachment

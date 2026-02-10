@@ -144,6 +144,7 @@ const (
 	newMessageBody           = "New message"             // Used in poll requests as generic message
 	defaultAttachmentMessage = "You received a file: %s" // Used if message body is empty, and there is an attachment
 	encodingBase64           = "base64"                  // Used mainly for binary UnifiedPush messages
+	encodingAESGCM           = "aes-gcm"                 // End-to-end encrypted messages
 	jsonBodyBytesLimit       = 131072                    // Max number of bytes for a request bodys (unless MessageLimit is higher)
 	unifiedPushTopicPrefix   = "up"                      // Temporarily, we rate limit all "up*" topics based on the subscriber
 	unifiedPushTopicLength   = 14                        // Length of UnifiedPush topics, including the "up" part
@@ -1175,6 +1176,26 @@ func (s *Server) parsePublishParams(r *http.Request, m *message) (cache bool, fi
 	if markdown || strings.ToLower(contentType) == "text/markdown" {
 		m.ContentType = "text/markdown"
 	}
+	encoding := readParam(r, "x-encoding", "encoding")
+	if encoding == encodingAESGCM {
+		m.Encoding = encodingAESGCM
+		// Content fields are inside the encrypted blob; clear them to prevent metadata leaking
+		m.Title = ""
+		m.Tags = nil
+		m.Click = ""
+		m.Icon = ""
+		m.Actions = nil
+		m.ContentType = ""
+		if email != "" {
+			return false, false, "", "", "", false, "", errHTTPBadRequestEncryptedEmail
+		}
+		if call != "" {
+			return false, false, "", "", "", false, "", errHTTPBadRequestEncryptedCall
+		}
+		if template.Enabled() {
+			return false, false, "", "", "", false, "", errHTTPBadRequestEncryptedTemplate
+		}
+	}
 	unifiedpush = readBoolParam(r, false, "x-unifiedpush", "unifiedpush", "up") // see GET too!
 	contentEncoding := readParam(r, "content-encoding")
 	if unifiedpush || contentEncoding == "aes128gcm" {
@@ -2112,6 +2133,9 @@ func (s *Server) transformBodyJSON(next handleFunc) handleFunc {
 		}
 		if m.SequenceID != "" {
 			r.Header.Set("X-Sequence-ID", m.SequenceID)
+		}
+		if m.Encoding != "" {
+			r.Header.Set("X-Encoding", m.Encoding)
 		}
 		return next(w, r, v)
 	}

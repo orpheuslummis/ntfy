@@ -2,6 +2,7 @@ import api from "./Api";
 import prefs from "./Prefs";
 import subscriptionManager from "./SubscriptionManager";
 import { EVENT_MESSAGE, EVENT_MESSAGE_DELETE } from "./events";
+import { maybeDecryptNotification } from "./CryptoUtils";
 
 const delayMillis = 2000; // 2 seconds
 const intervalMillis = 300000; // 5 minutes
@@ -44,6 +45,9 @@ class Poller {
 
     const since = subscription.last;
     const notifications = await api.poll(subscription.baseUrl, subscription.topic, since);
+
+    // Decrypt encrypted notifications if we have the password
+    await Promise.all(notifications.map((n) => maybeDecryptNotification(n, subscription)));
 
     // Filter out notifications older than the prune threshold
     const deleteAfterSeconds = await prefs.deleteAfter();

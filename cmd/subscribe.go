@@ -1,6 +1,7 @@
 package cmd
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -10,6 +11,7 @@ import (
 
 	"github.com/urfave/cli/v2"
 	"heckel.io/ntfy/v2/client"
+	"heckel.io/ntfy/v2/crypto"
 	"heckel.io/ntfy/v2/log"
 	"heckel.io/ntfy/v2/util"
 )
@@ -27,6 +29,7 @@ var flagsSubscribe = append(
 	&cli.BoolFlag{Name: "from-config", Aliases: []string{"from_config", "C"}, Usage: "read subscriptions from config file (service mode)"},
 	&cli.BoolFlag{Name: "poll", Aliases: []string{"p"}, Usage: "return events and exit, do not listen for new events"},
 	&cli.BoolFlag{Name: "scheduled", Aliases: []string{"sched", "S"}, Usage: "also return scheduled/delayed events"},
+	&cli.StringFlag{Name: "encrypt-password", Aliases: []string{"encrypt_password"}, EnvVars: []string{"NTFY_ENCRYPT_PASSWORD"}, Usage: "decrypt messages with password using AES-256-GCM"},
 )
 
 var cmdSubscribe = &cli.Command{
@@ -51,6 +54,7 @@ ntfy subscribe TOPIC
     ntfy sub home.lan/backups         # Subscribe to topic on different server
     ntfy sub --poll home.lan/backups  # Just query for latest messages and exit
     ntfy sub -u phil:mypass secret    # Subscribe with username/password
+    ntfy sub --encrypt-password=secret mytopic  # Decrypt end-to-end encrypted messages
   
 ntfy subscribe TOPIC COMMAND
   This executes COMMAND for every incoming messages. The message fields are passed to the
@@ -95,6 +99,7 @@ func execSubscribe(c *cli.Context) error {
 	poll := c.Bool("poll")
 	scheduled := c.Bool("scheduled")
 	fromConfig := c.Bool("from-config")
+	encryptPassword := c.String("encrypt-password")
 	topic := c.Args().Get(0)
 	command := c.Args().Get(1)
 
@@ -142,40 +147,40 @@ func execSubscribe(c *cli.Context) error {
 
 	// Execute poll or subscribe
 	if poll {
-		return doPoll(c, cl, conf, topic, command, options...)
+		return doPoll(c, cl, conf, topic, command, encryptPassword, options...)
 	}
-	return doSubscribe(c, cl, conf, topic, command, options...)
+	return doSubscribe(c, cl, conf, topic, command, encryptPassword, options...)
 }
 
-func doPoll(c *cli.Context, cl *client.Client, conf *client.Config, topic, command string, options ...client.SubscribeOption) error {
+func doPoll(c *cli.Context, cl *client.Client, conf *client.Config, topic, command, encryptPassword string, options ...client.SubscribeOption) error {
 	for _, s := range conf.Subscribe { // may be nil
 		if auth := maybeAddAuthHeader(s, conf); auth != nil {
 			options = append(options, auth)
 		}
-		if err := doPollSingle(c, cl, s.Topic, s.Command, options...); err != nil {
+		if err := doPollSingle(c, cl, s.Topic, s.Command, encryptPassword, options...); err != nil {
 			return err
 		}
 	}
 	if topic != "" {
-		if err := doPollSingle(c, cl, topic, command, options...); err != nil {
+		if err := doPollSingle(c, cl, topic, command, encryptPassword, options...); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-func doPollSingle(c *cli.Context, cl *client.Client, topic, command string, options ...client.SubscribeOption) error {
+func doPollSingle(c *cli.Context, cl *client.Client, topic, command, encryptPassword string, options ...client.SubscribeOption) error {
 	messages, err := cl.Poll(topic, options...)
 	if err != nil {
 		return err
 	}
 	for _, m := range messages {
-		printMessageOrRunCommand(c, m, command)
+		printMessageOrRunCommand(c, m, command, encryptPassword)
 	}
 	return nil
 }
 
-func doSubscribe(c *cli.Context, cl *client.Client, conf *client.Config, topic, command string, options ...client.SubscribeOption) error {
+func doSubscribe(c *cli.Context, cl *client.Client, conf *client.Config, topic, command, encryptPassword string, options ...client.SubscribeOption) error {
 	cmds := make(map[string]string)    // Subscription ID -> command
 	for _, s := range conf.Subscribe { // May be nil
 		topicOptions := append(make([]client.SubscribeOption, 0), options...)
@@ -212,7 +217,7 @@ func doSubscribe(c *cli.Context, cl *client.Client, conf *client.Config, topic, 
 			continue
 		}
 		log.Debug("%s Dispatching received message: %s", logMessagePrefix(m), m.Raw)
-		printMessageOrRunCommand(c, m, cmd)
+		printMessageOrRunCommand(c, m, cmd, encryptPassword)
 	}
 	return nil
 }
@@ -241,13 +246,61 @@ func maybeAddAuthHeader(s client.Subscribe, conf *client.Config) client.Subscrib
 	return nil
 }
 
-func printMessageOrRunCommand(c *cli.Context, m *client.Message, command string) {
+func printMessageOrRunCommand(c *cli.Context, m *client.Message, command, encryptPassword string) {
+	if encryptPassword != "" && m.Encoding == crypto.EncodingAESGCM {
+		m = maybeDecryptMessage(m, encryptPassword)
+	}
 	if command != "" {
 		runCommand(c, command, m)
 	} else {
 		log.Debug("%s Printing raw message", logMessagePrefix(m))
 		fmt.Fprintln(c.App.Writer, m.Raw)
 	}
+}
+
+// decryptKeyCache caches derived keys to avoid running scrypt for every message.
+// Key: "baseURL/topic", Value: derived key bytes.
+var decryptKeyCache = make(map[string][]byte)
+
+func maybeDecryptMessage(m *client.Message, encryptPassword string) *client.Message {
+	baseURL, topicName := util.SplitTopicURL(m.TopicURL)
+	if topicName == "" {
+		log.Warn("%s Cannot decrypt: unable to determine topic from URL %s", logMessagePrefix(m), m.TopicURL)
+		return m
+	}
+	cacheKey := baseURL + "/" + topicName
+	key, ok := decryptKeyCache[cacheKey]
+	if !ok {
+		var err error
+		key, err = crypto.DeriveKey(encryptPassword, baseURL, topicName)
+		if err != nil {
+			log.Warn("%s Cannot decrypt: key derivation failed: %s", logMessagePrefix(m), err.Error())
+			return m
+		}
+		decryptKeyCache[cacheKey] = key
+	}
+	payload, err := crypto.DecryptPayload(m.Message, key)
+	if err != nil {
+		log.Warn("%s Cannot decrypt: decryption failed: %s", logMessagePrefix(m), err.Error())
+		return m
+	}
+	// Replace message fields with decrypted content
+	m.Message = payload.Message
+	m.Title = payload.Title
+	m.Tags = payload.Tags
+	m.Click = payload.Click
+	m.Icon = payload.Icon
+	m.ContentType = payload.ContentType
+	if actions, ok := payload.Actions.([]interface{}); ok {
+		m.Actions = make([]any, len(actions))
+		copy(m.Actions, actions)
+	}
+	m.Encoding = ""
+	// Re-serialize Raw for printing
+	if raw, err := json.Marshal(m); err == nil {
+		m.Raw = string(raw)
+	}
+	return m
 }
 
 func runCommand(c *cli.Context, command string, m *client.Message) {

@@ -197,7 +197,11 @@ func toFirebaseMessage(m *message, auther user.Auther) (*messaging.Message, erro
 		if m.PollID != "" {
 			data["poll_id"] = m.PollID
 		}
-		apnsConfig = createAPNSAlertConfig(m, data)
+		if m.Encoding == encodingAESGCM {
+			apnsConfig = createAPNSEncryptedAlertConfig(data)
+		} else {
+			apnsConfig = createAPNSAlertConfig(m, data)
+		}
 	}
 	var androidConfig *messaging.AndroidConfig
 	if m.Priority >= 4 {
@@ -248,6 +252,28 @@ func createAPNSAlertConfig(m *message, data map[string]string) *messaging.APNSCo
 				Alert: &messaging.ApsAlert{
 					Title: m.Title,
 					Body:  maybeTruncateAPNSBodyMessage(m.Message),
+				},
+			},
+		},
+	}
+}
+
+// createAPNSEncryptedAlertConfig creates an APNS config for encrypted messages. Since the server cannot
+// decrypt the message, it shows a generic "Encrypted notification" alert. The data payload still carries
+// the encrypted blob so apps that can decrypt will show the real content.
+func createAPNSEncryptedAlertConfig(data map[string]string) *messaging.APNSConfig {
+	apnsData := make(map[string]any)
+	for k, v := range data {
+		apnsData[k] = v
+	}
+	return &messaging.APNSConfig{
+		Payload: &messaging.APNSPayload{
+			CustomData: apnsData,
+			Aps: &messaging.Aps{
+				MutableContent: true,
+				Alert: &messaging.ApsAlert{
+					Title: "",
+					Body:  "Encrypted notification",
 				},
 			},
 		},

@@ -263,6 +263,12 @@ class SubscriptionManager {
     });
   }
 
+  async setEncryptPassword(subscriptionId, encryptPassword) {
+    await this.db.subscriptions.update(subscriptionId, {
+      encryptPassword,
+    });
+  }
+
   async setReservation(subscriptionId, reservation) {
     await this.db.subscriptions.update(subscriptionId, {
       reservation,

@@ -48,6 +48,7 @@ export const SubscriptionPopup = (props) => {
   const { account } = useContext(AccountContext);
   const navigate = useNavigate();
   const [displayNameDialogOpen, setDisplayNameDialogOpen] = useState(false);
+  const [encryptPasswordDialogOpen, setEncryptPasswordDialogOpen] = useState(false);
   const [reserveAddDialogOpen, setReserveAddDialogOpen] = useState(false);
   const [reserveEditDialogOpen, setReserveEditDialogOpen] = useState(false);
   const [reserveDeleteDialogOpen, setReserveDeleteDialogOpen] = useState(false);
@@ -182,6 +183,12 @@ export const SubscriptionPopup = (props) => {
           </ListItemIcon>
           {t("action_bar_change_display_name")}
         </MenuItem>
+        <MenuItem onClick={() => setEncryptPasswordDialogOpen(true)}>
+          <ListItemIcon>
+            <EnhancedEncryption fontSize="small" />
+          </ListItemIcon>
+          {subscription.encryptPassword ? t("action_bar_encryption_change") : t("action_bar_encryption_set")}
+        </MenuItem>
         {showReservationAdd && (
           <MenuItem onClick={handleReserveAdd}>
             <ListItemIcon>
@@ -258,6 +265,11 @@ export const SubscriptionPopup = (props) => {
           message={t("message_bar_error_publishing")}
         />
         <DisplayNameDialog open={displayNameDialogOpen} subscription={subscription} onClose={() => setDisplayNameDialogOpen(false)} />
+        <EncryptPasswordDialog
+          open={encryptPasswordDialogOpen}
+          subscription={subscription}
+          onClose={() => setEncryptPasswordDialogOpen(false)}
+        />
         {showReservationAdd && (
           <ReserveAddDialog
             open={reserveAddDialogOpen}
@@ -342,6 +354,53 @@ const DisplayNameDialog = (props) => {
         />
       </DialogContent>
       <DialogFooter status={error}>
+        <Button onClick={props.onClose}>{t("common_cancel")}</Button>
+        <Button onClick={handleSave}>{t("common_save")}</Button>
+      </DialogFooter>
+    </Dialog>
+  );
+};
+
+const EncryptPasswordDialog = (props) => {
+  const theme = useTheme();
+  const { t } = useTranslation();
+  const { subscription } = props;
+  const [encryptPassword, setEncryptPassword] = useState(subscription.encryptPassword ?? "");
+  const fullScreen = useMediaQuery(theme.breakpoints.down("sm"));
+
+  const handleSave = async () => {
+    await subscriptionManager.setEncryptPassword(subscription.id, encryptPassword || null);
+    props.onClose();
+  };
+
+  return (
+    <Dialog open={props.open} onClose={props.onClose} maxWidth="sm" fullWidth fullScreen={fullScreen}>
+      <DialogTitle>{t("encrypt_password_dialog_title")}</DialogTitle>
+      <DialogContent>
+        <DialogContentText>{t("encrypt_password_dialog_description")}</DialogContentText>
+        <TextField
+          autoFocus
+          placeholder={t("encrypt_password_dialog_placeholder")}
+          value={encryptPassword}
+          onChange={(ev) => setEncryptPassword(ev.target.value)}
+          type="password"
+          fullWidth
+          variant="standard"
+          inputProps={{
+            "aria-label": t("encrypt_password_dialog_placeholder"),
+          }}
+          InputProps={{
+            endAdornment: (
+              <InputAdornment position="end">
+                <IconButton onClick={() => setEncryptPassword("")} edge="end">
+                  <Clear />
+                </IconButton>
+              </InputAdornment>
+            ),
+          }}
+        />
+      </DialogContent>
+      <DialogFooter>
         <Button onClick={props.onClose}>{t("common_cancel")}</Button>
         <Button onClick={handleSave}>{t("common_save")}</Button>
       </DialogFooter>

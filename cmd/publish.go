@@ -1,18 +1,21 @@
 package cmd
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/urfave/cli/v2"
-	"heckel.io/ntfy/v2/client"
-	"heckel.io/ntfy/v2/log"
-	"heckel.io/ntfy/v2/util"
 	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"time"
+
+	"github.com/urfave/cli/v2"
+	"heckel.io/ntfy/v2/client"
+	"heckel.io/ntfy/v2/crypto"
+	"heckel.io/ntfy/v2/log"
+	"heckel.io/ntfy/v2/util"
 )
 
 func init() {
@@ -44,6 +47,7 @@ var flagsPublish = append(
 	&cli.BoolFlag{Name: "no-cache", Aliases: []string{"no_cache", "C"}, EnvVars: []string{"NTFY_NO_CACHE"}, Usage: "do not cache message server-side"},
 	&cli.BoolFlag{Name: "no-firebase", Aliases: []string{"no_firebase", "F"}, EnvVars: []string{"NTFY_NO_FIREBASE"}, Usage: "do not forward message to Firebase"},
 	&cli.BoolFlag{Name: "quiet", Aliases: []string{"q"}, EnvVars: []string{"NTFY_QUIET"}, Usage: "do not print message"},
+	&cli.StringFlag{Name: "encrypt-password", Aliases: []string{"encrypt_password"}, EnvVars: []string{"NTFY_ENCRYPT_PASSWORD"}, Usage: "encrypt message with password using AES-256-GCM"},
 )
 
 var cmdPublish = &cli.Command{
@@ -79,6 +83,7 @@ Examples:
   NTFY_USER=phil:mypass ntfy pub secret Psst              # Use env variables to set username/password
   NTFY_TOPIC=mytopic ntfy pub "some message"              # Use NTFY_TOPIC variable as topic 
   cat flower.jpg | ntfy pub --file=- flowers 'Nice!'      # Same as above, send image.jpg as attachment
+  ntfy pub --encrypt-password=secret mytopic "hello"       # Publish with end-to-end encryption
   ntfy trigger mywebhook                                  # Sending without message, useful for webhooks
  
 Please also check out the docs on publishing messages. Especially for the --tags and --delay options, 
@@ -111,11 +116,15 @@ func execPublish(c *cli.Context) error {
 	noCache := c.Bool("no-cache")
 	noFirebase := c.Bool("no-firebase")
 	quiet := c.Bool("quiet")
+	encryptPassword := c.String("encrypt-password")
 	pid := c.Int("wait-pid")
 
 	// Checks
 	if user != "" && token != "" {
 		return errors.New("cannot set both --user and --token")
+	}
+	if encryptPassword != "" && file != "" {
+		return errors.New("cannot use --encrypt-password with --file; file attachments cannot be encrypted")
 	}
 
 	// Do the things
@@ -124,44 +133,20 @@ func execPublish(c *cli.Context) error {
 		return err
 	}
 	var options []client.PublishOption
-	if title != "" {
-		options = append(options, client.WithTitle(title))
-	}
 	if priority != "" {
 		options = append(options, client.WithPriority(priority))
-	}
-	if tags != "" {
-		options = append(options, client.WithTagsList(tags))
 	}
 	if delay != "" {
 		options = append(options, client.WithDelay(delay))
 	}
-	if click != "" {
-		options = append(options, client.WithClick(click))
-	}
-	if icon != "" {
-		options = append(options, client.WithIcon(icon))
-	}
-	if actions != "" {
-		options = append(options, client.WithActions(strings.ReplaceAll(actions, "\n", " ")))
-	}
 	if attach != "" {
 		options = append(options, client.WithAttach(attach))
-	}
-	if markdown {
-		options = append(options, client.WithMarkdown())
-	}
-	if template != "" {
-		options = append(options, client.WithTemplate(template))
 	}
 	if filename != "" {
 		options = append(options, client.WithFilename(filename))
 	}
 	if sequenceID != "" {
 		options = append(options, client.WithSequenceID(sequenceID))
-	}
-	if email != "" {
-		options = append(options, client.WithEmail(email))
 	}
 	if noCache {
 		options = append(options, client.WithNoCache())
@@ -205,6 +190,84 @@ func execPublish(c *cli.Context) error {
 			return err
 		} else if message == "" {
 			message = newMessage
+		}
+	}
+	// End-to-end encryption: wrap content fields into an encrypted payload.
+	// When encrypting, content headers (title, tags, etc.) are NOT sent as HTTP headers
+	// to prevent leaking metadata over the wire.
+	if encryptPassword != "" {
+		var topicURL string
+		if strings.HasPrefix(topic, "http://") || strings.HasPrefix(topic, "https://") {
+			topicURL = topic
+		} else if strings.Contains(topic, "/") {
+			topicURL = "https://" + topic
+		} else {
+			topicURL = conf.DefaultHost + "/" + topic
+		}
+		baseURL, topicName := util.SplitTopicURL(topicURL)
+		key, e := crypto.DeriveKey(encryptPassword, baseURL, topicName)
+		if e != nil {
+			return fmt.Errorf("failed to derive encryption key: %w", e)
+		}
+		payload := &crypto.Payload{
+			Title:   title,
+			Message: message,
+		}
+		if tags != "" {
+			tagList := strings.Split(tags, ",")
+			for i, t := range tagList {
+				tagList[i] = strings.TrimSpace(t)
+			}
+			payload.Tags = tagList
+		}
+		if click != "" {
+			payload.Click = click
+		}
+		if icon != "" {
+			payload.Icon = icon
+		}
+		if actions != "" {
+			var parsedActions any
+			if err := json.Unmarshal([]byte(actions), &parsedActions); err == nil {
+				payload.Actions = parsedActions
+			} else {
+				payload.Actions = actions
+			}
+		}
+		if markdown {
+			payload.ContentType = "text/markdown"
+		}
+		encrypted, e := crypto.EncryptPayload(payload, key)
+		if e != nil {
+			return fmt.Errorf("failed to encrypt message: %w", e)
+		}
+		message = encrypted
+		options = append(options, client.WithEncoding(crypto.EncodingAESGCM))
+	} else {
+		// Only send content metadata as headers when NOT encrypting
+		if title != "" {
+			options = append(options, client.WithTitle(title))
+		}
+		if tags != "" {
+			options = append(options, client.WithTagsList(tags))
+		}
+		if click != "" {
+			options = append(options, client.WithClick(click))
+		}
+		if icon != "" {
+			options = append(options, client.WithIcon(icon))
+		}
+		if actions != "" {
+			options = append(options, client.WithActions(strings.ReplaceAll(actions, "\n", " ")))
+		}
+		if markdown {
+			options = append(options, client.WithMarkdown())
+		}
+		if template != "" {
+			options = append(options, client.WithTemplate(template))
+		}
+		if email != "" {
+			options = append(options, client.WithEmail(email))
 		}
 	}
 	var body io.Reader

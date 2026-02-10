@@ -142,6 +142,9 @@ var (
 	errHTTPBadRequestTemplateFileNotFound            = &errHTTP{40047, http.StatusBadRequest, "invalid request: template file not found", "https://ntfy.sh/docs/publish/#message-templating", nil}
 	errHTTPBadRequestTemplateFileInvalid             = &errHTTP{40048, http.StatusBadRequest, "invalid request: template file invalid", "https://ntfy.sh/docs/publish/#message-templating", nil}
 	errHTTPBadRequestSequenceIDInvalid               = &errHTTP{40049, http.StatusBadRequest, "invalid request: sequence ID invalid", "https://ntfy.sh/docs/publish/#updating-deleting-notifications", nil}
+	errHTTPBadRequestEncryptedEmail                  = &errHTTP{40050, http.StatusBadRequest, "invalid request: e-mail notifications cannot be used with end-to-end encrypted messages", "", nil}
+	errHTTPBadRequestEncryptedCall                   = &errHTTP{40051, http.StatusBadRequest, "invalid request: phone calls cannot be used with end-to-end encrypted messages", "", nil}
+	errHTTPBadRequestEncryptedTemplate               = &errHTTP{40052, http.StatusBadRequest, "invalid request: templates cannot be used with end-to-end encrypted messages", "", nil}
 	errHTTPNotFound                                  = &errHTTP{40401, http.StatusNotFound, "page not found", "", nil}
 	errHTTPUnauthorized                              = &errHTTP{40101, http.StatusUnauthorized, "unauthorized", "https://ntfy.sh/docs/publish/#authentication", nil}
 	errHTTPForbidden                                 = &errHTTP{40301, http.StatusForbidden, "forbidden", "https://ntfy.sh/docs/publish/#authentication", nil}
